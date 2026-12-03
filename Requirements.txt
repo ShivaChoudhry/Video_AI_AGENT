@@ -1,0 +1,41 @@
+
+# ==========================================
+# AI MEETING ASSISTANT - REQUIREMENTS
+# ==========================================
+
+# 1. UI - Streamlit
+streamlit
+
+# 2. Audio Processing & YouTube Download
+openai-whisper
+yt-dlp
+pydub
+
+# 3. Deep Learning Backend for Whisper
+torch
+torchaudio
+
+# 4. Hindi to English Translation
+deep-translator
+
+# 5. LangChain - LCEL & LLM Integration
+langchain
+langchain-core
+langchain-mistralai
+langchain-community
+
+# 6. RAG - Vector Database
+chromadb
+langchain-chroma
+
+# 7. Hugging Face Embeddings
+sentence-transformers
+langchain-huggingface
+huggingface-hub
+
+# 8. PDF Export
+reportlab
+
+# 9. Environment Variables & Utilities
+python-dotenv
+requests
