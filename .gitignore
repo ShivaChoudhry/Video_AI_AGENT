@@ -15,6 +15,11 @@ env/
 
 # Generated audio and downloaded files
 /downloads/
+/vector_DB/
+node_modules/
+/frontend/dist/
+/server/data/
+/server/uploads/
 
 # Test, type-checker, and linter caches
 .pytest_cache/

@@ -3,8 +3,11 @@
 # AI MEETING ASSISTANT - REQUIREMENTS
 # ==========================================
 
-# 1. UI - Streamlit
+# 1. UI & API Server
 streamlit
+fastapi
+uvicorn
+python-multipart
 
 # 2. Audio Processing & YouTube Download
 openai-whisper
@@ -21,7 +24,8 @@ deep-translator
 # 5. LangChain - LCEL & LLM Integration
 langchain
 langchain-core
-langchain-mistralai
+langchain-google-genai
+google-genai
 langchain-community
 
 # 6. RAG - Vector Database

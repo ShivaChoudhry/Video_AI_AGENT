@@ -3,9 +3,12 @@ import os
 import requests
 import whisper
 from dotenv import load_dotenv
+from google import genai
 from pydub import AudioSegment
 
-load_dotenv()
+from core.llm import get_gemini_api_key, get_gemini_model_name
+
+load_dotenv(override=True)
 
 # ---------------- CONFIGURATION ----------------
 
@@ -15,10 +18,6 @@ SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_MAX_CHUNK_MS = 25 * 1000  # Sarvam REST API supports up to 30s per request
-
-MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY") or os.getenv("MISTERAL_API_KEY")
-MISTRAL_STT_URL = "https://api.mistral.ai/v1/audio/transcriptions"
-MISTRAL_MODEL = os.getenv("MISTRAL_STT_MODEL", "voxtral-mini-latest")
 
 HINDI_ALIASES = {"hi", "hin", "hindi", "hinglish", "hi-in", "ur", "urdu"}
 ENGLISH_ALIASES = {"en", "eng", "english", "en-in", "en-us", "en-gb"}
@@ -51,7 +50,7 @@ def detect_audio_language(audio_path: str) -> str:
 
 def select_provider(language: str | None = None, audio_path: str | None = None) -> tuple[str, str]:
     """
-    Route audio to Sarvam AI for Hindi/Hinglish or Mistral AI for English.
+    Route audio to Sarvam AI for Hindi/Hinglish or Gemini for English.
     Returns (provider, normalized_language_code).
     """
     lang = (language or "").strip().lower()
@@ -61,7 +60,7 @@ def select_provider(language: str | None = None, audio_path: str | None = None) 
         lang = detect_audio_language(audio_path).lower()
 
     if lang in ENGLISH_ALIASES:
-        return "mistral", "en"
+        return "gemini", "en"
     if lang in HINDI_ALIASES:
         return "sarvam", "hi-IN"
 
@@ -82,6 +81,7 @@ def transcribe_chunk_sarvam(
     if not SARVAM_API_KEY:
         raise ValueError("SARVAM_API_KEY is not set in environment variables.")
 
+    print(f"Calling Sarvam AI ({SARVAM_MODEL}) for audio-to-text...")
     headers = {"api-subscription-key": SARVAM_API_KEY}
     audio = AudioSegment.from_file(audio_path)
     transcripts = []
@@ -95,7 +95,7 @@ def transcribe_chunk_sarvam(
         segment.export(buf, format="wav")
         buf.seek(0)
 
-        files = {"file": (os.path.basename(audio_path), buf, "audio/wav")}
+        files = {"file": ("audio_chunk.wav", buf, "audio/wav")}
         data = {
             "model": SARVAM_MODEL,
             "mode": "translate",  # Always output English text
@@ -121,39 +121,36 @@ def transcribe_chunk_sarvam(
     return " ".join(transcripts).strip()
 
 
-# ---------------- MISTRAL AI (ENGLISH -> ENGLISH) ----------------
+# ---------------- GEMINI AI (ENGLISH -> ENGLISH) ----------------
 
-def transcribe_chunk_mistral(audio_path: str) -> str:
+def transcribe_chunk_gemini(audio_path: str) -> str:
     """
-    Transcribe an English audio chunk to English text using Mistral AI.
+    Transcribe an English audio chunk to English text using Gemini.
     """
-    if not MISTRAL_API_KEY:
-        raise ValueError(
-            "MISTRAL_API_KEY (or MISTERAL_API_KEY) is not set in environment variables."
-        )
+    gemini_model = get_gemini_model_name()
+    print(f"Calling Gemini ({gemini_model}) for audio-to-text...")
 
-    headers = {"Authorization": f"Bearer {MISTRAL_API_KEY}"}
-    data = {
-        "model": MISTRAL_MODEL,
-        "language": "en",
-    }
-
+    client = genai.Client(api_key=get_gemini_api_key())
     with open(audio_path, "rb") as f:
-        files = {"file": (os.path.basename(audio_path), f, "audio/wav")}
-        response = requests.post(
-            MISTRAL_STT_URL,
-            headers=headers,
-            files=files,
-            data=data,
-            timeout=300,
+        uploaded_file = client.files.upload(
+            file=f,
+            config={"mime_type": "audio/wav", "display_name": "audio_chunk.wav"},
         )
-
-    if not response.ok:
-        raise RuntimeError(
-            f"Mistral AI transcription failed ({response.status_code}): {response.text}"
+    try:
+        response = client.models.generate_content(
+            model=gemini_model,
+            contents=[
+                uploaded_file,
+                "Transcribe the spoken audio accurately in English text only. "
+                "Return only the transcript without extra commentary.",
+            ],
         )
-
-    return response.json().get("text", "").strip()
+        return (response.text or "").strip()
+    finally:
+        try:
+            client.files.delete(name=uploaded_file.name)
+        except Exception:
+            pass
 
 
 # ---------------- COMMON TRANSCRIPTION ----------------
@@ -166,12 +163,12 @@ def transcribe_chunks(
     """
     Transcribe a single audio chunk and always return English text:
     - Hindi / Hinglish audio -> Sarvam AI (mode='translate')
-    - English audio -> Mistral AI (language='en')
+    - English audio -> Gemini (free-tier model)
     """
     provider, lang_code = select_provider(language=language, audio_path=chunk_path)
     if provider == "sarvam":
         return transcribe_chunk_sarvam(chunk_path, language_code=lang_code)
-    return transcribe_chunk_mistral(chunk_path)
+    return transcribe_chunk_gemini(chunk_path)
 
 
 # ---------------- TRANSCRIBE ALL ----------------
@@ -183,7 +180,7 @@ def transcribe_all(
 ) -> str:
     """
     Transcribe all audio chunks into English text, routing Hindi to Sarvam AI
-    and English to Mistral AI.
+    and English to Gemini.
     """
     if not chunks:
         return ""
@@ -196,7 +193,7 @@ def transcribe_all(
         if provider == "sarvam":
             text = transcribe_chunk_sarvam(chunk, language_code=lang_code)
         else:
-            text = transcribe_chunk_mistral(chunk)
+            text = transcribe_chunk_gemini(chunk)
         if text:
             full_transcript.append(text)
 
