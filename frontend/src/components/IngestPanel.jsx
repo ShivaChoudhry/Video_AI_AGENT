@@ -1,11 +1,13 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import {
   Clipboard,
+  FileVideo,
   Flame,
   Link2,
   Loader2,
   Sparkles,
   Upload,
+  X,
   Youtube,
   Zap,
 } from "lucide-react";
@@ -28,6 +30,12 @@ const SAMPLE_PRESETS = [
   },
 ];
 
+function formatFileSize(bytes) {
+  if (!bytes) return "";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function IngestPanel({
   inputMode,
   setInputMode,
@@ -43,12 +51,31 @@ export default function IngestPanel({
   onSubmit,
   onQuickPreset,
 }) {
+  const fileInputRef = useRef(null);
+  const [dragActive, setDragActive] = useState(false);
+
   async function handlePaste() {
     try {
       const text = await navigator.clipboard.readText();
       if (text) setYoutubeUrl(text.trim());
     } catch {
       // Clipboard permission denied; user can paste manually
+    }
+  }
+
+  function handleFilePicked(file) {
+    if (!file || processing) return;
+    setAudioFile(file);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    if (processing) return;
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) {
+      handleFilePicked(dropped);
     }
   }
 
@@ -60,7 +87,7 @@ export default function IngestPanel({
             <Flame size={13} /> SMART MULTILINGUAL PIPELINE · SARVAM × GEMINI × CHROMA
           </div>
           <h3 className="indexing-title">
-            Paste Any YouTube URL or Upload Audio &amp; Index Vectors ⚡
+            Paste Any YouTube URL or Upload Audio / Video ⚡
           </h3>
           <p className="indexing-desc">
             Hindi &amp; Hinglish speech automatically routes to{" "}
@@ -138,24 +165,74 @@ export default function IngestPanel({
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <label className="dropzone">
-              <Upload size={24} color="#24cfa6" />
-              <strong>
-                {audioFile
-                  ? audioFile.name
-                  : "Click to select a local audio or video file"}
-              </strong>
-              <span style={{ fontSize: "0.8rem", color: "#9ca3af" }}>
-                Supports WAV, MP3, M4A, WEBM, MP4
-              </span>
+            <div
+              className={`dropzone ${dragActive ? "drag-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => !processing && fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !processing) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!processing) setDragActive(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDragActive(false);
+              }}
+              onDrop={handleDrop}
+            >
+              {audioFile ? (
+                <div className="selected-file-pill">
+                  <FileVideo size={20} color="#24cfa6" />
+                  <div style={{ textAlign: "left" }}>
+                    <div style={{ fontWeight: 600, fontSize: "0.92rem" }}>
+                      {audioFile.name}
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "#9ca3af" }}>
+                      {formatFileSize(audioFile.size)} · Click to change file
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="recent-del"
+                    style={{ position: "static", marginLeft: 8 }}
+                    title="Remove file"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAudioFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <Upload size={26} color="#24cfa6" />
+                  <strong>Click or drag &amp; drop an offline video or audio file</strong>
+                  <span style={{ fontSize: "0.8rem", color: "#9ca3af" }}>
+                    Supports MP4, MOV, MKV, AVI, WEBM, MP3, WAV, M4A (up to 500 MB)
+                  </span>
+                </>
+              )}
               <input
+                ref={fileInputRef}
                 type="file"
-                accept="audio/*,video/*"
-                hidden
+                className="sr-only"
+                accept="video/*,audio/*,.mp4,.mov,.mkv,.avi,.webm,.m4v,.mp3,.wav,.m4a,.aac,.ogg,.flac"
                 disabled={processing}
-                onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => handleFilePicked(e.target.files?.[0] || null)}
               />
-            </label>
+            </div>
+
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <select
                 className="lang-select"
@@ -175,7 +252,7 @@ export default function IngestPanel({
               >
                 {processing ? (
                   <>
-                    <Loader2 size={16} className="spin" /> Processing...
+                    <Loader2 size={16} className="spin" /> Processing Video...
                   </>
                 ) : (
                   <>

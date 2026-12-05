@@ -29,7 +29,10 @@ const UPLOAD_DIR = path.join(__dirname, "uploads");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-const upload = multer({ dest: UPLOAD_DIR });
+const upload = multer({
+  dest: UPLOAD_DIR,
+  limits: { fileSize: 500 * 1024 * 1024 },
+});
 const app = express();
 
 app.use(cors());
@@ -332,11 +335,10 @@ app.post(
       }
 
       if (uploadedFile) {
-        const buffer = fs.readFileSync(uploadedFile.path);
-        const blob = new Blob([buffer], {
-          type: uploadedFile.mimetype || "audio/wav",
+        const blob = await fs.openAsBlob(uploadedFile.path, {
+          type: uploadedFile.mimetype || "application/octet-stream",
         });
-        form.append("file", blob, uploadedFile.originalname || "audio.wav");
+        form.append("file", blob, uploadedFile.originalname || "upload.mp4");
       } else {
         form.append("source", source);
       }
@@ -344,6 +346,7 @@ app.post(
       const pyRes = await fetch(`${PYTHON_API_URL}/api/process`, {
         method: "POST",
         body: form,
+        signal: AbortSignal.timeout(10 * 60 * 1000),
       });
 
       const data = await pyRes.json();
@@ -431,8 +434,18 @@ app.post("/api/meetings/:id/ask", requireAuth, async (req, res) => {
   }
 });
 
+app.use((err, _req, res, _next) => {
+  if (err?.code === "LIMIT_FILE_SIZE") {
+    return res
+      .status(413)
+      .json({ error: "File exceeds the 500 MB upload size limit." });
+  }
+  return res.status(400).json({ error: err?.message || "Upload failed." });
+});
+
 initDatabase().then(() => {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Express MERN server listening on http://127.0.0.1:${PORT}`);
   });
+  server.requestTimeout = 10 * 60 * 1000;
 });

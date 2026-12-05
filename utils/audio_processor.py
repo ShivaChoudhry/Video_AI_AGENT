@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import tempfile
 import yt_dlp
 from pydub import AudioSegment
@@ -44,12 +45,29 @@ def download_youtube_audio(url: str) -> str:
 
 def convert_to_wav(input_file: str) -> str:
     """
-    Convert an audio file to WAV format.
+    Extract and convert audio from any audio or video file to 16kHz mono WAV using ffmpeg.
     """
     output_path = os.path.splitext(input_file)[0] + "_converted.wav"
-    audio = AudioSegment.from_file(input_file)
-    audio = audio.set_channels(1).set_frame_rate(16000)
-    audio.export(output_path, format="wav")
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        input_file,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-acodec",
+        "pcm_s16le",
+        output_path,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0 or not os.path.exists(output_path):
+        err = (result.stderr or "").strip()
+        if "does not contain any stream" in err or "Output file does not contain any stream" in err:
+            raise ValueError("The uploaded video does not contain an audio track.")
+        raise RuntimeError(f"FFmpeg audio extraction failed: {err[-400:]}")
     return output_path
 
 
